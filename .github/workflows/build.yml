@@ -2,35 +2,61 @@ name: Build Unsigned IPA
 
 on:
   workflow_dispatch:
+  push:
+    branches: [ main ]
 
 jobs:
   build:
     runs-on: macos-latest
 
     steps:
-      - name: Checkout code
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Build and Archive Swift Package App (Unsigned)
+      - name: Locate Swift Package directory
+        id: locate
         run: |
-          xcodebuild archive \
+          if [ -f "Package.swift" ]; then
+            echo "pkg_dir=." >> $GITHUB_OUTPUT
+          else
+            SWIFTPM_DIR=$(find . -maxdepth 2 -name "*.swiftpm" -type d | head -n 1)
+            if [ -z "$SWIFTPM_DIR" ]; then
+              echo "Error: Could not find Package.swift or a .swiftpm directory."
+              exit 1
+            fi
+            echo "pkg_dir=$SWIFTPM_DIR" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Build iOS App (Unsigned)
+        working-directory: ${{ steps.locate.outputs.pkg_dir }}
+        run: |
+          xcodebuild build \
             -scheme ToneGenTest \
-            -configuration Release \
-            -archivePath $RUNNER_TEMP/App.xcarchive \
             -destination "generic/platform=iOS" \
+            -configuration Release \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY=""
+            CODE_SIGN_IDENTITY="" \
+            AD_HOC_CODE_SIGNING_ALLOWED=YES
 
-      - name: Package .app into .ipa
+      - name: Package into Unsigned IPA
         run: |
-          mkdir -p $RUNNER_TEMP/ipa/Payload
-          cp -r $RUNNER_TEMP/App.xcarchive/Products/Applications/*.app $RUNNER_TEMP/ipa/Payload/
-          cd $RUNNER_TEMP/ipa
-          zip -r UnsignedApp.ipa Payload
+          APP_PATH=$(find "$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos" -name "*.app" -type d | head -n 1)
 
-      - name: Upload IPA Artifact
+          if [ -z "$APP_PATH" ]; then
+            echo "Error: No .app bundle found in Build/Products/Release-iphoneos."
+            ls -la "$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos" || true
+            exit 1
+          fi
+
+          echo "Found app bundle at: $APP_PATH"
+          mkdir -p Payload
+          cp -r "$APP_PATH" Payload/
+          zip -r -y ToneGenTest.ipa Payload
+
+      - name: Upload Unsigned IPA Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Unsigned-IPA
-          path: ${{ runner.temp }}/ipa/UnsignedApp.ipa
+          name: ToneGenTest-Unsigned-IPA
+          path: ToneGenTest.ipa
