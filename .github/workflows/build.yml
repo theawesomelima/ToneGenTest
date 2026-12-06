@@ -11,10 +11,9 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Build and Archive (Unsigned)
+      - name: Build and Archive Swift Package App (Unsigned)
         run: |
           xcodebuild archive \
-            -project ToneGenTest.xcodeproj \
             -scheme ToneGenTest \
             -configuration Release \
             -archivePath $RUNNER_TEMP/App.xcarchive \
